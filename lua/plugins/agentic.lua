@@ -27,6 +27,7 @@ return {
   --- @type agentic.PartialUserConfig
   opts = {
     provider = "copilot-acp",
+    windows = { position = "right", width = 72 },
   },
 
   config = function(_, opts)

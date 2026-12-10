@@ -8,6 +8,9 @@ vim.opt.expandtab = true
 vim.opt.tabstop = 2
 vim.opt.softtabstop = 2
 vim.opt.shiftwidth = 2
+vim.g.python_indent = vim.tbl_extend("force", vim.g.python_indent or {}, {
+  open_paren = "shiftwidth()",
+})
 -- Default globale: bashscript case items must be indented
 vim.g.sh_indent_case_labels = 1
 

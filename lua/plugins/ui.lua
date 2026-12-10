@@ -164,7 +164,15 @@ return {
       vim.opt.winwidth = 10
       vim.opt.winminwidth = 10
       vim.opt.equalalways = false
-      require("windows").setup()
+      require("windows").setup({
+        ignore = {
+          filetype = {
+            "undotree", "gundo", "NvimTree", "neo-tree", "Outline",
+            "AgenticChat", "AgenticInput", "AgenticCode", "AgenticFiles",
+            "AgenticDiagnostics", "AgenticTodos",
+          },
+        },
+      })
       vim.keymap.set("n", "<C-w>z", ":WindowsMaximize<CR>", { desc = "Window: maximize" })
       vim.keymap.set("n", "<C-w>_", ":WindowsMaximizeVertically<CR>", { desc = "Window: max vertical" })
       vim.keymap.set("n", "<C-w>|", ":WindowsMaximizeHorizontally<CR>", { desc = "Window: max horizontal" })
@@ -191,13 +199,24 @@ return {
           inc_rename = false,
           lsp_doc_border = false,
         },
-        routes = {
-          {
-            view = "notify",
-            filter = { event = "msg_showmode" },
-          },
-        },
       })
+
+      -- Noice non espone una posizione per il menu insert: ancoralo sopra l'input Agentic.
+      local popupmenu = require("noice.ui.popupmenu.nui")
+      local popupmenu_opts = popupmenu.opts
+      popupmenu.opts = function(state)
+        local opts, padding = popupmenu_opts(state)
+        local win = vim.api.nvim_get_current_win()
+        local position = vim.api.nvim_win_get_position(win)
+        local row = position[1]
+        if state.grid ~= -1 and vim.bo.filetype == "AgenticInput" and row > 0 then
+          opts.size.max_height = math.min(opts.size.max_height or 20, row)
+          opts.relative = { type = "editor" }
+          opts.position = { row = row - math.min(#state.items, opts.size.max_height), col = position[2] }
+        end
+        return opts, padding
+      end
+
       require("telescope").load_extension("noice")
     end,
   },

@@ -237,6 +237,9 @@ return {
     dependencies = { "nvim-lua/plenary.nvim", "nvim-neo-tree/neo-tree.nvim" },
     config = function()
       require("lsp-file-operations").setup()
+      if vim.uv.os_uname().sysname == "Linux" then
+        require("utils.basedpyright_file_events").setup()
+      end
     end,
   },
 

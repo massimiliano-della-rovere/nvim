@@ -25,6 +25,46 @@ local has_non_whitespace_before_cursor = function()
   return text:sub(1, col):find("%S") ~= nil
 end
 
+local function python_empty_bracket_line()
+  if vim.bo.filetype ~= "python" then
+    return false
+  end
+  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+  if vim.api.nvim_get_current_line():sub(1, col):find("%S") then
+    return false
+  end
+
+  local parser = vim.treesitter.get_parser(0, "python")
+  local tree = parser and parser:parse()[1]
+  local root = tree and tree:root()
+  local function in_string_or_comment(line, column)
+    if root then
+      local node = root:named_descendant_for_range(line - 1, column - 1, line - 1, column)
+      while node do
+        if node:type() == "string" or node:type() == "comment" then
+          return true
+        end
+        node = node:parent()
+      end
+    end
+    for _, id in ipairs(vim.fn.synstack(line, column)) do
+      local name = vim.fn.synIDattr(id, "name")
+      if name:match("[Ss]tring") or name:match("[Cc]omment") then
+        return true
+      end
+    end
+    return false
+  end
+
+  if in_string_or_comment(row, math.max(1, col)) then
+    return false
+  end
+  local pos = vim.fn.searchpairpos("[[({]", "", "[])}]", "bnW", function()
+    return in_string_or_comment(vim.fn.line("."), vim.fn.col("."))
+  end, 0, 150)
+  return pos[1] > 0
+end
+
 return {
 
   -- ============================================================
@@ -78,7 +118,8 @@ return {
         preselect = cmp.PreselectMode.Item,
         enabled = function()
           return (
-            vim.api.nvim_get_option_value("buftype", { buf = 0 }) ~= "prompt" and has_non_whitespace_before_cursor()
+            vim.api.nvim_get_option_value("buftype", { buf = 0 }) ~= "prompt"
+            and (has_non_whitespace_before_cursor() or python_empty_bracket_line())
           ) or require("cmp_dap").is_dap_buffer()
         end,
 
@@ -240,6 +281,24 @@ return {
           { name = "latex_symbols" },
           { name = "lazydev" },
         }),
+      })
+
+      -- Una riga vuota non soddisfa keyword_length: richiedi il completamento esplicitamente.
+      vim.api.nvim_create_autocmd({ "TextChangedI", "TextChangedP" }, {
+        group = vim.api.nvim_create_augroup("PythonBracketCompletion", { clear = true }),
+        callback = function(ev)
+          if vim.bo[ev.buf].filetype ~= "python" then
+            return
+          end
+          vim.schedule(function()
+            if vim.api.nvim_get_current_buf() == ev.buf
+              and vim.api.nvim_get_mode().mode:sub(1, 1) == "i"
+              and python_empty_bracket_line()
+            then
+              cmp.complete()
+            end
+          end)
+        end,
       })
 
       cmp.setup.filetype("gitcommit", {

@@ -17,7 +17,7 @@ local is_python2 = python_env.is_python2()
 -- jedi-language-server (mason_lsp.lua) fornisce diagnostics
 -- di base per Python come sostituto di flake8.
 local python_formatters = is_python2 and {} or { "isort", "black" }
-local python_linters = is_python2 and {} or { "pflake8" }
+local python_linters = is_python2 and {} or { "flake8" }
 local sql_formatters = is_python2 and {} or { "sqlfmt" }
 local yaml_linters = is_python2 and {} or { "yamllint" }
 local python_tools = is_python2 and {} or { "black", "isort", "flake8" }
@@ -204,7 +204,7 @@ return {
       local lint = require("lint")
 
       lint.linters_by_ft = {
-        python = { "pflake8" },
+        python = python_linters,
         javascript = { "eslint_d" },
         typescript = { "eslint_d" },
         lua = { "luacheck" },
