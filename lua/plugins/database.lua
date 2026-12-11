@@ -17,7 +17,7 @@ return {
         end,
       },
 
-      -- Autocompletion / cmp plugin using DB stuff as source
+      -- Sorgente SQL nativa per blink.cmp, configurata in autocompletion.lua
       {
         -- https://github.com/kristijanhusak/vim-dadbod-completion
         "kristijanhusak/vim-dadbod-completion",
@@ -50,21 +50,6 @@ return {
           pattern = { "sql" },
           group = autocomplete_group,
           command = [[setlocal omnifunc=vim_dadbod_completion#omni]],
-        })
-
-      -- local function db_completion()
-      --   require("cmp").setup.buffer({ sources = { { name = "vim-dadbod-completion" } } })
-      -- end
-
-      vim.api.nvim_create_autocmd(
-        "FileType",
-        {
-          pattern = { "sql", "mysql", "plsql" },
-          group = autocomplete_group,
-          callback = function()
-            -- vim.schedule(db_completion)
-            require("cmp").setup.buffer({ sources = { { name = "vim-dadbod-completion" } } })
-          end,
         })
 
       local key_prefix = km.db

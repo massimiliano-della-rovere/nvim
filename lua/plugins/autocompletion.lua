@@ -1,28 +1,17 @@
 -- ============================================================
--- plugins/autocompletion_copilot_cmp.lua  --  Neovim 0.12
--- Versione ALTERNATIVA: Copilot integrato nel menu nvim-cmp
+-- plugins/autocompletion.lua -- Neovim 0.12 / blink.cmp 1.x
 -- ============================================================
--- Copilot appare nel menu cmp come sorgente "copilot" insieme
--- a LSP, snippet ecc. I suggerimenti si accettano con Tab/CR/C-y
--- senza tasti separati. Nessun ghost text (suggestion.enabled=false).
---
--- Per attivare questa versione: rinominare questo file in
--- autocompletion.lua (e mettere l'altro in .bak) poi riavviare.
---
--- Richiede: zbirenbaum/copilot.lua + zbirenbaum/copilot-cmp
--- Prima autenticazione: :Copilot auth  (dopo il primo InsertEnter)
--- ============================================================
+-- LSP, filesystem, buffer e LuaSnip usano sorgenti native.
+-- Copilot usa blink-copilot; le sorgenti specialistiche cmp
+-- passano per blink.compat 2.x (senza caricare nvim-cmp).
+-- Tab/CR/C-y accettano dal menu, senza ghost text.
+-- Prima autenticazione: :Copilot auth
 
-local km = require("keymaps") -- prefissi centralizzati
+local km = require("keymaps")
 
-local has_non_whitespace_before_cursor = function()
-  local line, col = unpack(vim.api.nvim_win_get_cursor(0))
-  if col == 0 then
-    return false
-  end
-
-  local text = vim.api.nvim_buf_get_lines(0, line - 1, line, true)[1]
-  return text:sub(1, col):find("%S") ~= nil
+local function has_non_whitespace_before_cursor()
+  local col = vim.api.nvim_win_get_cursor(0)[2]
+  return vim.api.nvim_get_current_line():sub(1, col):find("%S") ~= nil
 end
 
 local function python_empty_bracket_line()
@@ -34,7 +23,7 @@ local function python_empty_bracket_line()
     return false
   end
 
-  local parser = vim.treesitter.get_parser(0, "python")
+  local parser = vim.treesitter.get_parser(0, "python", { error = false })
   local tree = parser and parser:parse()[1]
   local root = tree and tree:root()
   local function in_string_or_comment(line, column)
@@ -65,225 +54,247 @@ local function python_empty_bracket_line()
   return pos[1] > 0
 end
 
-return {
+local function is_dap_buffer()
+  return vim.bo.filetype == "dap-repl" or vim.startswith(vim.bo.filetype, "dapui_")
+end
 
-  -- ============================================================
-  -- nvim-cmp con sorgente Copilot integrata
-  -- ============================================================
+-- Blink non ha complete_common_string: inserisci solo il suffisso
+-- comune dei candidati testuali che iniziano con la parola corrente.
+local function complete_common_string(cmp)
+  local ctx = cmp.get_context()
+  if not cmp.is_visible() or not ctx then
+    return false
+  end
+  local typed = ctx.line:sub(ctx.bounds.start_col, ctx.cursor[2])
+  local common
+  for _, item in ipairs(cmp.get_items()) do
+    local word = item.textEdit and item.textEdit.newText or item.insertText or item.label
+    if item.insertTextFormat ~= 2 and not word:find("\n", 1, true) and vim.startswith(word, typed) then
+      if common == nil then
+        common = word
+      else
+        local length = 0
+        for i = 1, math.min(vim.fn.strchars(common), vim.fn.strchars(word)) do
+          if vim.fn.strcharpart(common, i - 1, 1) ~= vim.fn.strcharpart(word, i - 1, 1) then
+            break
+          end
+          length = i
+        end
+        common = vim.fn.strcharpart(common, 0, length)
+      end
+    end
+  end
+  if common and #common > #typed then
+    return common:sub(#typed + 1)
+  end
+  return false
+end
+
+local function expand_or_jump()
+  local luasnip = require("luasnip")
+  if luasnip.expand_or_locally_jumpable() then
+    luasnip.expand_or_jump()
+    return true
+  end
+  return false
+end
+
+return {
   {
-    "hrsh7th/nvim-cmp",
+    "saghen/blink.cmp",
+    version = "1.*",
     dependencies = {
-      "neovim/nvim-lspconfig",
+      { "saghen/blink.compat", version = "2.*", opts = {} },
+      "fang2hou/blink-copilot",
+      "erooke/blink-cmp-latex",
+      "mayromr/blink-cmp-dap",
+      "zbirenbaum/copilot.lua",
+      "folke/lazydev.nvim",
+      "kristijanhusak/vim-dadbod-completion",
       "andersevenrud/cmp-tmux",
-      "David-Kunz/cmp-npm",
+      { "David-Kunz/cmp-npm", opts = {} },
       "davidsierradz/cmp-conventionalcommits",
       "dmitmel/cmp-cmdline-history",
       "dmitmel/cmp-digraphs",
-      "FelipeLema/cmp-async-path",
-      "hrsh7th/cmp-buffer",
       "hrsh7th/cmp-calc",
-      "hrsh7th/cmp-cmdline",
       "hrsh7th/cmp-emoji",
-      "hrsh7th/cmp-omni",
-      "hrsh7th/cmp-nvim-lsp",
-      -- Copilot come sorgente cmp (richiede zbirenbaum/copilot.lua)
-      "zbirenbaum/copilot-cmp",
       "hrsh7th/cmp-nvim-lsp-document-symbol",
       "hrsh7th/cmp-nvim-lsp-signature-help",
-      "kdheepak/cmp-latex-symbols",
       "lukas-reineke/cmp-rg",
-      "petertriho/cmp-git",
-      "rafamadriz/friendly-snippets",
-      "rcarriga/cmp-dap",
-      "saadparwaiz1/cmp_luasnip",
+      { "petertriho/cmp-git", opts = {} },
       "SergioRibera/cmp-dotenv",
-      {
-        "L3MON4D3/LuaSnip",
-        version = "v2.*",
-      },
-      "onsails/lspkind.nvim",
+      "rafamadriz/friendly-snippets",
+      { "L3MON4D3/LuaSnip", version = "v2.*" },
     },
-    config = function()
-      local cmp = require("cmp")
-      local lspkind = require("lspkind")
-      local luasnip = require("luasnip")
-      require("luasnip.loaders.from_vscode").lazy_load()
-      luasnip.config.setup({})
-
-      cmp.setup({
-        -- ghost_text disabilitato: i suggerimenti Copilot appaiono
-        -- gia' nel menu; il ghost text di cmp e quello di copilot.lua
-        -- si sovrapporrebbero.
-        experimental = { ghost_text = false },
-        preselect = cmp.PreselectMode.Item,
-        enabled = function()
-          return (
-            vim.api.nvim_get_option_value("buftype", { buf = 0 }) ~= "prompt"
-            and (has_non_whitespace_before_cursor() or python_empty_bracket_line())
-          ) or require("cmp_dap").is_dap_buffer()
+    opts = function()
+      local providers = {}
+      -- Il nome deve coincidere con quello registrato dalla sorgente cmp.
+      for _, name in ipairs({
+        "calc",
+        "rg",
+        "git",
+        "nvim_lsp_signature_help",
+        "tmux",
+        "npm",
+        "conventionalcommits",
+        "cmdline_history",
+        "digraphs",
+        "emoji",
+        "nvim_lsp_document_symbol",
+        "dotenv",
+      }) do
+        providers[name] = { name = name, module = "blink.compat.source", opts = {} }
+      end
+      providers.rg.min_keyword_length = 3
+      providers.copilot = {
+        name = "Copilot",
+        module = "blink-copilot",
+        async = true,
+        score_offset = 100,
+      }
+      providers.lsp = { name = "LSP", score_offset = 90, fallbacks = {} }
+      providers.snippets = { name = "Snippet", score_offset = 80 }
+      providers.buffer = { name = "Buffer" }
+      providers.path = { name = "Filesystem", max_items = 20, fallbacks = {} }
+      providers.lazydev = { name = "LazyDev", module = "lazydev.integrations.blink" }
+      providers.dadbod = { name = "DB", module = "vim_dadbod_completion.blink" }
+      providers.dap = { name = "DAP", module = "blink-cmp-dap" }
+      providers.latex_symbols = {
+        name = "LaTeX",
+        module = "blink-cmp-latex",
+        opts = { insert_command = false },
+        transform_items = function(_, items)
+          for _, item in ipairs(items) do
+            local text = item.textEdit.newText
+            local codepoint = vim.fn.char2nr(text:sub(2))
+            -- La tabella nativa premette "x" agli accenti combinanti
+            -- per mostrarli; cmp-latex-symbols inseriva solo l'accento.
+            if text:sub(1, 1) == "x" and codepoint >= 0x20D0 and codepoint <= 0x20FF then
+              item.textEdit.newText = text:sub(2)
+            end
+          end
+          return items
         end,
-
-        formatting = {
-          fields = { "kind", "abbr", "menu" },
-          format = lspkind.cmp_format({
-            mode = "symbol_text",
-            menu = {
-              async_path = "[Filesystem]",
-              buffer = "[Buffer]",
-              calc = "[Calc]",
-              cmdline = "[CMD]",
-              -- digraphs = "[Digraphs]",
-              dap = "[DAP]",
-              git = "[Git]",
-              nvim_lsp = "[LSP]",
-              latex_symbols = "[LaTeX]",
-              lazydev = "[LazyDev]",
-              luasnip = "[Snippet]",
-              ["vim-dadbod-completion"] = "[DB]",
-              nvim_lua = "[LUA]",
-              orgmode = "[Org]",
-              rg = "[Rg]",
-              tags = "[Tag]",
-              tmux = "[TMux]",
-              copilot = "[Copilot]",
-            },
-          }),
-        },
-
-        snippet = {
-          expand = function(args)
-            require("luasnip").lsp_expand(args.body)
+        -- La sorgente ha gia' il textEdit completo; il suo resolve
+        -- attuale lo sovrascrive con insertText (nil).
+        override = {
+          resolve = function(_, item, callback)
+            callback(item)
           end,
         },
-        -- completion = { completeopt = "menu,menuone" },
+      }
+      providers.git.fallbacks = { "buffer" }
+
+      return {
+        enabled = function()
+          return is_dap_buffer()
+            or (vim.bo.buftype ~= "prompt" and (has_non_whitespace_before_cursor() or python_empty_bracket_line()))
+        end,
+        -- Lua puro: nessun binario Rust dipendente dalla GLIBC del container.
+        fuzzy = { implementation = "lua" },
+        snippets = { preset = "luasnip" },
+        keymap = {
+          preset = "none",
+          ["<C-Space>"] = { "show" },
+          ["<PgUp>"] = { "scroll_documentation_up", "fallback" },
+          ["<C-u>"] = { "scroll_documentation_up", "fallback" },
+          ["<PgDown>"] = { "scroll_documentation_down", "fallback" },
+          ["<C-d>"] = { "scroll_documentation_down", "fallback" },
+          ["<CR>"] = { "accept", "fallback" },
+          ["<Esc>"] = { "cancel", "fallback" },
+          ["<C-e>"] = { "cancel", "fallback" },
+          ["<C-y>"] = { "select_and_accept", "fallback" },
+          ["<C-n>"] = { "select_next", expand_or_jump, "fallback" },
+          ["<C-p>"] = { "select_prev", "snippet_backward", "fallback" },
+          ["<Tab>"] = { "select_and_accept", expand_or_jump, "fallback" },
+          ["<S-Tab>"] = {
+            function(cmp)
+              if cmp.is_visible() then
+                return cmp.select_prev({ auto_insert = true })
+              end
+            end,
+            "snippet_backward",
+            "fallback",
+          },
+          ["<C-l>"] = { complete_common_string, "fallback" },
+        },
         completion = {
-          -- autocomplete = false,
-          autocomplete = { cmp.TriggerEvent.TextChanged },
-          keyword_length = 1,
-          keyword_pattern = [[\%(-\?\w\+\|\w\+\%(-\w*\)\?\)]],
-          completeopt = "menu,menuone,noinsert,noselect",
+          list = { selection = { preselect = true, auto_insert = false } },
+          accept = { auto_brackets = { enabled = true } },
+          ghost_text = { enabled = false },
+          menu = {
+            border = "rounded",
+            draw = {
+              columns = { { "kind_icon", "kind" }, { "label", "label_description", gap = 1 }, { "source_name" } },
+            },
+          },
+          documentation = { auto_show = true, window = { border = "rounded" } },
         },
-        window = {
+        sources = {
+          default = {
+            "copilot",
+            "lsp",
+            "snippets",
+            "buffer",
+            "rg",
+            "path",
+            "calc",
+            "dap",
+            "nvim_lsp_signature_help",
+            "latex_symbols",
+            "lazydev",
+          },
+          -- Le altre sorgenti installate restano disponibili ma non vengono
+          -- attivate: anche nella vecchia configurazione non erano abilitate.
+          per_filetype = {
+            gitcommit = { "git", "buffer" },
+            ["dap-repl"] = { "dap" },
+            dapui_watches = { "dap" },
+            dapui_hover = { "dap" },
+            sql = { "dadbod" },
+            mysql = { "dadbod" },
+            plsql = { "dadbod" },
+          },
+          min_keyword_length = function()
+            return (is_dap_buffer() or python_empty_bracket_line()) and 0 or 1
+          end,
+          providers = providers,
+        },
+        cmdline = {
+          enabled = true,
+          keymap = {
+            preset = "none",
+            ["<C-Space>"] = { "show", "fallback" },
+            ["<Tab>"] = { "select_and_accept", "fallback" },
+            ["<C-y>"] = { "select_and_accept", "fallback" },
+            ["<CR>"] = { "accept", "fallback" },
+            ["<C-n>"] = { "select_next", "fallback" },
+            ["<C-p>"] = { "select_prev", "fallback" },
+            ["<Down>"] = { "select_next", "fallback" },
+            ["<Up>"] = { "select_prev", "fallback" },
+            ["<C-e>"] = { "cancel", "fallback" },
+            ["<C-l>"] = { complete_common_string, "fallback" },
+          },
+          sources = function()
+            if vim.fn.getcmdtype() == ":" then
+              return { "path", "cmdline" }
+            end
+            return { "buffer" }
+          end,
           completion = {
-            border = {
-              "\xe2\x95\xad",
-              "\xe2\x94\x80",
-              "\xe2\x95\xae",
-              "\xe2\x94\x82",
-              "\xe2\x95\xaf",
-              "\xe2\x94\x80",
-              "\xe2\x95\xb0",
-              "\xe2\x94\x82",
-            },
-          },
-          documentation = {
-            border = {
-              "\xe2\x95\xad",
-              "\xe2\x94\x80",
-              "\xe2\x95\xae",
-              "\xe2\x94\x82",
-              "\xe2\x95\xaf",
-              "\xe2\x94\x80",
-              "\xe2\x95\xb0",
-              "\xe2\x94\x82",
-            },
+            list = { selection = { preselect = true, auto_insert = false } },
+            menu = { auto_show = true },
+            ghost_text = { enabled = false },
           },
         },
+      }
+    end,
+    config = function(_, opts)
+      require("luasnip").config.setup({})
+      require("luasnip.loaders.from_vscode").lazy_load()
+      local cmp = require("blink.cmp")
+      cmp.setup(opts)
 
-        mapping = cmp.mapping.preset.insert({
-          ["<C-Space"] = cmp.mapping.complete(),
-          ["<PgUp>"] = cmp.mapping.scroll_docs(-4),
-          ["<C-u>"] = cmp.mapping.scroll_docs(-4),
-          ["<PgDown>"] = cmp.mapping.scroll_docs(4),
-          ["<C-d>"] = cmp.mapping.scroll_docs(4),
-          ["<C-Space>"] = cmp.mapping.complete({}),
-          ["<CR>"] = cmp.mapping.confirm({
-            behavior = cmp.ConfirmBehavior.Replace,
-            select = false,
-          }),
-          ["<Esc>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.abort()
-            else
-              fallback()
-            end
-          end, { "i", "s" }),
-          ["<C-e>"] = cmp.mapping.abort(),
-          ["<C-y>"] = cmp.mapping.confirm({
-            behavior = cmp.ConfirmBehavior.Insert,
-            select = true,
-          }),
-          ["<C-n>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_next_item({ behavior = cmp.SelectBehavior.Select })
-            elseif luasnip.expandable() then
-              luasnip.expand()
-            elseif luasnip.expand_or_locally_jumpable() then
-              luasnip.expand_or_jump()
-            else
-              fallback()
-            end
-          end, { "i", "s" }),
-          ["<C-p>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_prev_item({ behavior = cmp.SelectBehavior.Select })
-            elseif luasnip.locally_jumpable(-1) then
-              luasnip.jump(-1)
-            else
-              fallback()
-            end
-          end, { "i", "s" }),
-          ["<Tab>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.confirm({ behavior = cmp.ConfirmBehavior.Insert, select = true })
-            elseif luasnip.expandable() then
-              luasnip.expand()
-            elseif luasnip.expand_or_locally_jumpable() then
-              luasnip.expand_or_jump()
-            else
-              fallback()
-            end
-          end, { "i", "s" }),
-          ["<S-Tab>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_prev_item({ behavior = cmp.SelectBehavior.Insert })
-            elseif luasnip.locally_jumpable(-1) then
-              luasnip.jump(-1)
-            else
-              fallback()
-            end
-          end, { "i", "s" }),
-          ["<C-l>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              return cmp.complete_common_string()
-            end
-            fallback()
-          end, { "i", "s" }),
-        }),
-
-        -- ── Sorgenti: Copilot in cima con priorita' massima ──
-        -- group_index = 1: appare nello stesso gruppo di LSP e
-        -- snippet, non in un gruppo separato/fallback.
-        sources = cmp.config.sources({
-          { name = "copilot", group_index = 1, priority = 1100 },
-          { name = "nvim_lsp", group_index = 1, priority = 1000 },
-          { name = "luasnip", group_index = 1, priority = 900 },
-          { name = "buffer" },
-          { name = "tags", keyword_length = 2 },
-          { name = "rg", keyword_length = 3 },
-          { name = "async_path" },
-          { name = "orgmode" },
-          { name = "calc" },
-          -- { name = "digraphs" },  -- disabilitato: interferisce con i tasti di navigazione
-          { name = "dap" },
-          { name = "cmdline" },
-          { name = "nvim_lsp_signature_help" },
-          { name = "latex_symbols" },
-          { name = "lazydev" },
-        }),
-      })
-
-      -- Una riga vuota non soddisfa keyword_length: richiedi il completamento esplicitamente.
       vim.api.nvim_create_autocmd({ "TextChangedI", "TextChangedP" }, {
         group = vim.api.nvim_create_augroup("PythonBracketCompletion", { clear = true }),
         callback = function(ev)
@@ -291,167 +302,39 @@ return {
             return
           end
           vim.schedule(function()
-            if vim.api.nvim_get_current_buf() == ev.buf
+            if
+              vim.api.nvim_get_current_buf() == ev.buf
               and vim.api.nvim_get_mode().mode:sub(1, 1) == "i"
               and python_empty_bracket_line()
             then
-              cmp.complete()
+              cmp.show()
             end
           end)
         end,
       })
 
-      cmp.setup.filetype("gitcommit", {
-        sources = cmp.config.sources({ { name = "git" } }, { { name = "buffer" } }),
-      })
-      cmp.setup.filetype({ "dap-repl", "dapui_watches", "dapui_hover" }, {
-        sources = { { name = "dap" } },
-      })
-
-      cmp.setup.cmdline({ "/", "?" }, {
-        mapping = cmp.mapping.preset.cmdline({
-          ["<Tab>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.confirm({ behavior = cmp.ConfirmBehavior.Insert, select = true })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<C-y>"] = cmp.mapping.confirm({ behavior = cmp.ConfirmBehavior.Insert, select = true }),
-          ["<CR>"] = cmp.mapping.confirm({ behavior = cmp.ConfirmBehavior.Replace, select = false }),
-          ["<C-n>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_next_item({ behavior = cmp.SelectBehavior.Select })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<C-p>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_prev_item({ behavior = cmp.SelectBehavior.Select })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<Down>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_next_item({ behavior = cmp.SelectBehavior.Select })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<Up>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_prev_item({ behavior = cmp.SelectBehavior.Select })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<C-e>"] = cmp.mapping.abort(),
-          ["<C-l>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              return cmp.complete_common_string()
-            end
-            fallback()
-          end, { "c" }),
-        }),
-        sources = { { name = "buffer" } },
-      })
-
-      cmp.setup.cmdline(":", {
-        mapping = cmp.mapping.preset.cmdline({
-          ["<Tab>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.confirm({ behavior = cmp.ConfirmBehavior.Insert, select = true })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<C-y>"] = cmp.mapping.confirm({ behavior = cmp.ConfirmBehavior.Insert, select = true }),
-          ["<CR>"] = cmp.mapping.confirm({ behavior = cmp.ConfirmBehavior.Replace, select = false }),
-          ["<C-n>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_next_item({ behavior = cmp.SelectBehavior.Select })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<C-p>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_prev_item({ behavior = cmp.SelectBehavior.Select })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<Down>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_next_item({ behavior = cmp.SelectBehavior.Select })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<Up>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              cmp.select_prev_item({ behavior = cmp.SelectBehavior.Select })
-            else
-              fallback()
-            end
-          end, { "c" }),
-          ["<C-e>"] = cmp.mapping.abort(),
-          ["<C-l>"] = cmp.mapping(function(fallback)
-            if cmp.visible() then
-              return cmp.complete_common_string()
-            end
-            fallback()
-          end, { "c" }),
-        }),
-        sources = cmp.config.sources({ { name = "async_path", max_item_count = 20 } }, { { name = "cmdline" } }),
-      })
-
-      vim.api.nvim_set_hl(0, "CmpItemAbbrDeprecated", { bg = "NONE", strikethrough = true, fg = "#808080" })
-      vim.api.nvim_set_hl(0, "CmpItemAbbrMatch", { bg = "NONE", fg = "#569CD6" })
-      vim.api.nvim_set_hl(0, "CmpItemAbbrMatchFuzzy", { link = "CmpItemAbbrMatch" })
-      vim.api.nvim_set_hl(0, "CmpItemKindVariable", { bg = "NONE", fg = "#9CDCFE" })
-      vim.api.nvim_set_hl(0, "CmpItemKindInterface", { link = "CmpItemKindVariable" })
-      vim.api.nvim_set_hl(0, "CmpItemKindText", { link = "CmpItemKindVariable" })
-      vim.api.nvim_set_hl(0, "CmpItemKindFunction", { bg = "NONE", fg = "#C586C0" })
-      vim.api.nvim_set_hl(0, "CmpItemKindMethod", { link = "CmpItemKindFunction" })
-      vim.api.nvim_set_hl(0, "CmpItemKindKeyword", { bg = "NONE", fg = "#D4D4D4" })
-      vim.api.nvim_set_hl(0, "CmpItemKindProperty", { link = "CmpItemKindKeyword" })
-      vim.api.nvim_set_hl(0, "CmpItemKindUnit", { link = "CmpItemKindKeyword" })
+      vim.api.nvim_set_hl(0, "BlinkCmpLabelDeprecated", { bg = "NONE", strikethrough = true, fg = "#808080" })
+      vim.api.nvim_set_hl(0, "BlinkCmpLabelMatch", { bg = "NONE", fg = "#569CD6" })
+      vim.api.nvim_set_hl(0, "BlinkCmpKindVariable", { bg = "NONE", fg = "#9CDCFE" })
+      vim.api.nvim_set_hl(0, "BlinkCmpKindInterface", { link = "BlinkCmpKindVariable" })
+      vim.api.nvim_set_hl(0, "BlinkCmpKindText", { link = "BlinkCmpKindVariable" })
+      vim.api.nvim_set_hl(0, "BlinkCmpKindFunction", { bg = "NONE", fg = "#C586C0" })
+      vim.api.nvim_set_hl(0, "BlinkCmpKindMethod", { link = "BlinkCmpKindFunction" })
+      vim.api.nvim_set_hl(0, "BlinkCmpKindKeyword", { bg = "NONE", fg = "#D4D4D4" })
+      vim.api.nvim_set_hl(0, "BlinkCmpKindProperty", { link = "BlinkCmpKindKeyword" })
+      vim.api.nvim_set_hl(0, "BlinkCmpKindUnit", { link = "BlinkCmpKindKeyword" })
     end,
   },
 
-  -- ============================================================
-  -- zbirenbaum/copilot.lua  --  backend Lua puro
-  -- ============================================================
-  -- Sostituisce github/copilot.vim. Parla con lo stesso Language
-  -- Server GitHub Copilot tramite la stessa autenticazione OAuth.
-  -- suggestion e panel sono disabilitati: i suggerimenti passano
-  -- per il menu cmp tramite copilot-cmp.
-  --
-  -- COMANDI RUNTIME:
-  --   :Copilot auth      avvia il flusso OAuth (prima volta)
-  --   :Copilot status    verifica connessione e account
-  --   :Copilot enable    riabilita dopo disable
-  --   :Copilot disable   disabilita globalmente
-  --   :Copilot detach    stacca dal buffer corrente
-  --   :Copilot panel     suggerimenti interi in finestra separata
-  -- ============================================================
+  -- Copilot: stessi comandi, autenticazione, filetype e NES.
   {
     "zbirenbaum/copilot.lua",
     cmd = "Copilot",
     event = "InsertEnter",
     config = function()
       require("copilot").setup({
-        -- suggestion/panel disabilitati: i suggerimenti
-        -- appaiono nel menu cmp (via copilot-cmp).
         suggestion = { enabled = false },
         panel = { enabled = false },
-
-        -- NES: Next Edit Suggestions (abilitato anche in
-        -- questa versione; i suggerimenti NES appaiono
-        -- comunque come ghost text separato dal menu cmp).
         server_opts_overrides = {
           settings = {
             advanced = {
@@ -472,21 +355,6 @@ return {
           text = false,
         },
       })
-    end,
-  },
-
-  -- ============================================================
-  -- zbirenbaum/copilot-cmp  --  adattatore nvim-cmp
-  -- ============================================================
-  -- Espone copilot.lua come sorgente nvim-cmp con nome "copilot".
-  -- fix_pairs corregge la gestione delle parentesi quando si
-  -- accetta un suggerimento Copilot dal menu.
-  -- ============================================================
-  {
-    "zbirenbaum/copilot-cmp",
-    dependencies = { "zbirenbaum/copilot.lua" },
-    config = function()
-      require("copilot_cmp").setup({ fix_pairs = true })
     end,
   },
 

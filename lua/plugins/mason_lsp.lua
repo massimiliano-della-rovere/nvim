@@ -94,15 +94,16 @@ return {
   {
     "neovim/nvim-lspconfig",
     dependencies = {
+      "saghen/blink.cmp",
       { "j-hui/fidget.nvim", opts = {} },
       "folke/lazydev.nvim",
       "b0o/schemastore.nvim", -- JSON/YAML schema catalog
     },
     config = function()
-      -- Capabilities globali: nvim-cmp + lsp-file-operations + nvim-ufo
+      -- Capabilities globali: blink.cmp + lsp-file-operations + nvim-ufo
       local capabilities = vim.tbl_deep_extend(
         "force",
-        vim.lsp.protocol.make_client_capabilities(),
+        require("blink.cmp").get_lsp_capabilities(),
         require("lsp-file-operations").default_capabilities()
       )
       capabilities.textDocument.foldingRange = {
