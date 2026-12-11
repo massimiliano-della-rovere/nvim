@@ -119,7 +119,6 @@ return {
       "hrsh7th/cmp-calc",
       "hrsh7th/cmp-emoji",
       "hrsh7th/cmp-nvim-lsp-document-symbol",
-      "hrsh7th/cmp-nvim-lsp-signature-help",
       "lukas-reineke/cmp-rg",
       { "petertriho/cmp-git", opts = {} },
       "SergioRibera/cmp-dotenv",
@@ -133,7 +132,6 @@ return {
         "calc",
         "rg",
         "git",
-        "nvim_lsp_signature_help",
         "tmux",
         "npm",
         "conventionalcommits",
@@ -230,6 +228,8 @@ return {
           },
           documentation = { auto_show = true, window = { border = "rounded" } },
         },
+        -- Signature help nativo: non dipende dal ciclo di vita delle sorgenti cmp.
+        signature = { enabled = true, window = { border = "rounded" } },
         sources = {
           default = {
             "copilot",
@@ -240,7 +240,6 @@ return {
             "path",
             "calc",
             "dap",
-            "nvim_lsp_signature_help",
             "latex_symbols",
             "lazydev",
           },
